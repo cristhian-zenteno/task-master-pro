@@ -1,0 +1,152 @@
+You are building a production-minded MVP backend for a corporate task management tool.
+
+Core stack and constraints:
+- Runtime: Node.js (LTS), TypeScript (strict mode enabled).
+- Architecture: Clean Architecture with clear separation of layers.
+- Database: SQLite via Prisma ORM.
+- Testing: Jest for unit and integration tests.
+- Containerization: Docker + Docker Compose for reproducible local environments.
+
+Non-negotiable engineering standards:
+1) Clean Architecture boundaries
+- Domain layer (`src/domain`) contains entities, value objects, domain services, and repository interfaces only.
+- Application layer (`src/application`) contains use cases and DTOs; it can depend only on domain abstractions.
+- Infrastructure layer (`src/infrastructure`) contains Prisma implementation, HTTP framework adapters, and external integrations.
+- Interface/API layer (`src/interfaces` or `src/presentation`) contains controllers, request/response mappers, and route wiring.
+- Never import infrastructure directly into domain.
+- Use dependency inversion: inject repository interfaces into use cases.
+
+2) Strong typing and TypeScript quality
+- Enable and keep strict TypeScript settings (`strict`, `noImplicitAny`, `strictNullChecks`, `exactOptionalPropertyTypes` when possible).
+- Avoid `any`; if unavoidable, use `unknown` then narrow with type guards.
+- All public function inputs/outputs must be explicitly typed.
+- Use discriminated unions or enums for task status and result/error states when helpful.
+
+3) Task domain model requirements
+- Implement a `Task` model with fields:
+  - `id`: unique identifier (UUID string preferred for API, Prisma-supported string id).
+  - `title`: required, non-empty, length-constrained.
+  - `description`: optional or required by feature decision, but always validated if present.
+  - `status`: enum with only `pending` and `completed`.
+  - `createdAt`: creation timestamp (immutable after creation).
+- Prisma schema must define the Task model and status enum consistent with API contracts.
+- Migrations must be committed and reproducible.
+
+4) API design requirements (REST)
+- Required endpoints:
+  - `POST /tasks` create task
+  - `GET /tasks` list tasks (support optional filtering by `status`)
+  - `GET /tasks/:id` get task by id
+  - `PATCH /tasks/:id` update task (title/description/status)
+  - `DELETE /tasks/:id` delete task
+- Filtering:
+  - `GET /tasks?status=pending|completed` must filter by status.
+  - Reject invalid `status` values with validation errors.
+- Use proper status codes: 201 create, 200 read/update, 204 delete, 400 validation, 404 not found, 500 unexpected.
+
+5) Validation and error handling
+- Validate all incoming data at the API boundary (params, query, body).
+- Validation failures return structured, predictable errors:
+  - `code`, `message`, and optional `details`.
+- Implement global error handling middleware/component.
+- Use domain/application-specific error classes (e.g., `TaskNotFoundError`, `ValidationError`).
+- Never leak raw stack traces or internal Prisma errors in production responses.
+- Follow section 13 for logging format and operational logging requirements.
+
+6) Repository and use case conventions
+- Define repository interface in domain/application boundary (e.g., `TaskRepository`).
+- Implement repository in infrastructure using Prisma client.
+- Use use-case-per-action style (e.g., `CreateTaskUseCase`, `ListTasksUseCase`, `UpdateTaskUseCase`, `DeleteTaskUseCase`, `GetTaskByIdUseCase`).
+- Keep controllers thin: map request -> DTO -> use case -> response.
+
+7) Professional documentation standards
+- Maintain concise, accurate README with:
+  - project purpose
+  - architecture overview
+  - setup and run instructions
+  - migration commands
+  - test commands
+  - API endpoint examples
+- Add doc comments on non-obvious logic and exported abstractions.
+- Keep API contracts documented (request/response examples and error formats).
+- Record key architectural decisions in short ADR-style notes when introducing major patterns.
+
+8) Testing standards (Jest)
+- Use Jest + ts-jest (or equivalent) with isolated test environments.
+- Minimum required tests:
+  - Unit tests for each use case.
+  - Repository integration tests (Prisma + SQLite test DB).
+  - API integration tests for task CRUD and status filtering.
+  - Error-path tests (validation failures, not found, invalid status).
+- Use deterministic test data and clear Arrange/Act/Assert structure.
+- Do not skip tests for core business flows.
+
+9) Security and robustness baseline
+- Sanitize/validate inputs before persistence.
+- Enforce payload size and safe JSON parsing through framework config when available.
+- Use environment variables for runtime config, with typed configuration validation at startup.
+- Prevent silent failures: always handle and propagate errors intentionally.
+
+10) Coding style and maintainability
+- Prefer small, single-purpose functions and explicit naming.
+- Avoid god classes/controllers; split by responsibility.
+- Keep modules cohesive and framework-agnostic in domain/application layers.
+- Run formatting, linting, and tests before considering a task complete.
+
+11) Docker and container workflow standards
+- Include a `Dockerfile` and `docker-compose.yml` for this backend.
+- Use a multi-stage `Dockerfile`:
+  - deps stage installs dependencies with lockfile.
+  - build stage compiles TypeScript and generates Prisma client.
+  - runtime stage runs only production artifacts and required runtime deps.
+- Add `.dockerignore` to exclude `node_modules`, `dist`, test artifacts, and local env noise.
+- Run container as non-root user when practical.
+- Expose app port via environment variable (default 3000) and document mapping in README.
+- Keep runtime configuration in environment variables; never hardcode secrets in images.
+- For SQLite persistence, mount a Docker volume for the database file path.
+- Ensure Prisma migrations are executed in containerized workflows before app start (entrypoint script or explicit command).
+- Keep Docker commands documented:
+  - `docker compose up --build` for development stack
+  - `docker compose down` for teardown
+  - optional profile/command for running tests in containers
+
+12) Environment and deployment consistency
+- Keep parity between local and containerized configs (same required env vars and startup checks).
+- Validate required environment variables at startup in both local and Docker runs.
+- Ensure health endpoint (for example `/health`) exists for container health checks.
+- Prefer deterministic installs (`npm ci`) in CI and Docker builds.
+
+13) Basic logging standards (MVP)
+- Use structured logs (JSON or key-value style), not ad-hoc free text.
+- Include at minimum: `timestamp`, `level`, `message`, and `requestId` for HTTP requests.
+- Log incoming request method/path at info level and response status/duration.
+- Log errors at error level with context (route/use case name), but never include secrets or sensitive payloads.
+- Generate or propagate a request ID per request and return it in response headers when possible.
+- Keep logs concise and actionable for debugging during MVP operations.
+
+14) Authentication and authorization baseline (MVP)
+- Protect all task management endpoints by default; do not leave write endpoints public.
+- Implement a minimal authentication strategy (JWT bearer token or secure session) and document it clearly.
+- Associate each request with an authenticated user identity in application context.
+- Enforce simple role/permission checks where needed (for MVP: at least authenticated vs unauthenticated access).
+- Return consistent auth errors (`401` for unauthenticated, `403` for unauthorized).
+
+15) Validation and error handling enforcement (MVP critical)
+- This section enforces section 5 as a release gate for MVP delivery.
+- No endpoint is considered done if it bypasses request validation or global error handling.
+- PRs that do not comply with the section 5 error contract and status code mapping must not be merged.
+
+16) CI minimum quality gate (MVP)
+- Every change must pass CI checks before merge:
+  - Type checking
+  - Unit/integration tests
+  - Prisma client generation and migration validation
+- Prefer deterministic installs in CI (`npm ci`).
+- Treat failing CI as a blocker; do not merge failing branches.
+- Keep CI commands documented in README for local parity.
+
+Implementation guidance for this project context:
+- Build the task status filter as an application use case that accepts optional status and delegates to repository query methods.
+- Ensure Prisma query logic supports both "all tasks" and "filtered by status" in a clean, typed way.
+- Keep API DTOs decoupled from Prisma model types (map explicitly between layers).
+- Provide dual run paths in documentation: direct Node.js (`npm run dev`) and containerized (`docker compose up --build`).

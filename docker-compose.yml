@@ -1,0 +1,16 @@
+services:
+  api:
+    build: .
+    container_name: task-master-pro-api
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - NODE_ENV=production
+      - JWT_SECRET=change-me-in-real-env
+      - DATABASE_URL=file:/data/dev.db
+    volumes:
+      - task_master_data:/data
+
+volumes:
+  task_master_data:
